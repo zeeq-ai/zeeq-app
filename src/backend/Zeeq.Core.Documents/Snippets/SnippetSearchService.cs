@@ -115,8 +115,12 @@ public sealed partial class SnippetSearchService(
             request.Query,
             SnippetIdentifierExtractor.QueryMinLength
         );
-        var (queryEmbedding, degraded) = await TryEmbedQueryAsync(request.Kind, request.Query, ct);
+        (HalfVector? queryEmbedding, bool degraded) embedding;
+        using (ZeeqTelemetry.Tracer.StartActivity("documents.snippets.embed"))
+            embedding = await TryEmbedQueryAsync(request.Kind, request.Query, ct);
+        var (queryEmbedding,degraded) = embedding;
 
+        using var retrieval = ZeeqTelemetry.Tracer.StartActivity("documents.snippets.retrieve");
         var rows = library.PublicSourceId is { } publicSourceId
             ? await publicSnippetStore.SearchAsync(
                 new SnippetSearchQuery(
@@ -147,6 +151,7 @@ public sealed partial class SnippetSearchService(
                 ct
             );
 
+        retrieval?.Stop();
         activity?.SetTag("degraded", degraded);
         activity?.SetTag("results.count", rows.Count);
 

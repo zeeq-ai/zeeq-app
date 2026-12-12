@@ -41,6 +41,7 @@ public sealed partial class CartMcpTools
         string response
     )
     {
+        McpCallTelemetry.Report(result);
         ZeeqTelemetry.SetTags([
             ("result", result),
             ("user", user?.AuthenticatedUser()?.Sub ?? "unknown"),

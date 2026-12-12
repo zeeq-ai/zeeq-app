@@ -84,6 +84,7 @@ public sealed partial class DocumentLibraryMcpTools
                 McpRequestTelemetryContext.From(http.HttpContext)?.ClientName,
                 cancellationToken
             );
+            McpCallTelemetry.Report(result.Status == AuthoringStatus.Applied ? "success" : "error");
             var message = RenderUpdate(library, result, rationale);
             UpdateDocumentCounter.Add(
                 1,
@@ -220,6 +221,7 @@ public sealed partial class DocumentLibraryMcpTools
         bool isError = true
     )
     {
+        McpCallTelemetry.Report(!isError ? "success" : outcome is "library_error" or "missing_org" ? outcome : "error");
         counter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
         return TextResult(text, isError);
     }

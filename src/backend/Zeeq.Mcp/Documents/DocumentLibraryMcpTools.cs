@@ -99,6 +99,7 @@ public sealed partial class DocumentLibraryMcpTools
         // full-text/fuzzy scores live on a different scale than the snippet RRF scores, so mixing
         // them into the aggregated bestScore (a max) would let document hits always dominate and
         // make bestScore meaningless. Ordinal rank, not raw score, is the doc-search signal.
+        McpCallTelemetry.Search(matches.Count);
         if (matches.Count == 0)
         {
             ToolTelemetrySink.RecordMissedQuery("search_documents", query);
@@ -204,6 +205,7 @@ public sealed partial class DocumentLibraryMcpTools
             .. scope,
         ];
 
+        McpCallTelemetry.Report(result);
         ZeeqTelemetry.SetTags(tags);
         counter.Increment(tags: tags);
 
@@ -293,6 +295,7 @@ public sealed partial class DocumentLibraryMcpTools
 
         if (outcome.Error is not null)
         {
+            McpCallTelemetry.Report(outcome.ErrorKind == SnippetSearchErrorKind.Validation ? "invalid" : "not_found");
             return RecordToolCall(
                 counter,
                 user,
@@ -303,6 +306,7 @@ public sealed partial class DocumentLibraryMcpTools
         }
 
         var result = outcome.Result!;
+        McpCallTelemetry.Search(result.Rows.Count,result.Degraded);
 
         // Best-effort source attribution (no-op outside a code-review run). Each surfaced row
         // carries BOTH the snippet (heading/kind/language) and its owning document (path/title),

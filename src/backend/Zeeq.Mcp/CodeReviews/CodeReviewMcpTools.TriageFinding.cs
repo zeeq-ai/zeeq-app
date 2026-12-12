@@ -68,25 +68,26 @@ public sealed partial class CodeReviewMcpTools
         CancellationToken cancellationToken = default
     )
     {
-        if (user is null)
+        if (user is null || string.IsNullOrWhiteSpace(user.AsZeeqMinimalIdentity().OrganizationId))
+        {
+            McpCallTelemetry.Report("denied");
             return "Active organization is required.";
+        }
         var (orgId, _, actorId) = user.AsZeeqMinimalIdentity();
-        if (string.IsNullOrWhiteSpace(orgId))
-            return "Active organization is required.";
         disposition = disposition?.Trim().ToLowerInvariant() ?? "";
         if (
             string.IsNullOrWhiteSpace(reviewId)
             || string.IsNullOrWhiteSpace(findingRef)
             || disposition is not ("false_positive" or "deferred" or "clear")
         )
-            return JsonSerializer.Serialize(
+            { McpCallTelemetry.Report("invalid"); return JsonSerializer.Serialize(
                 new
                 {
                     findingRef,
                     status = "Invalid",
                     error = "Provide reviewId, findingRef and false_positive, deferred, or clear.",
                 }
-            );
+            ); }
         if (confirmed)
         {
             if (
@@ -97,23 +98,23 @@ public sealed partial class CodeReviewMcpTools
                 || reason?.Contains('\0') == true
                 || agentSessionId?.Contains('\0') == true
             )
-                return JsonSerializer.Serialize(
+                { McpCallTelemetry.Report("invalid"); return JsonSerializer.Serialize(
                     new
                     {
                         findingRef,
                         status = "Invalid",
                         error = "Confirmed triage requires a nonblank exact confirmationQuote of at most 500 characters, valid text, and a disposition.",
                     }
-                );
+                ); }
             if (agentSessionId?.Length > 128)
-                return JsonSerializer.Serialize(
+                { McpCallTelemetry.Report("invalid"); return JsonSerializer.Serialize(
                     new
                     {
                         findingRef,
                         status = "Invalid",
                         error = "agentSessionId exceeds 128 characters.",
                     }
-                );
+                ); }
             if (
                 user.Identity?.IsAuthenticated != true
                 || user.FindFirst(AuthClaims.AuthMode)?.Value
@@ -121,14 +122,14 @@ public sealed partial class CodeReviewMcpTools
                 || string.IsNullOrWhiteSpace(actorId)
                 || await authorization.ResolveAsync(orgId, user, cancellationToken) is null
             )
-                return JsonSerializer.Serialize(
+                { McpCallTelemetry.Report("forbidden"); return JsonSerializer.Serialize(
                     new
                     {
                         findingRef,
                         status = "Forbidden",
                         error = "An authenticated organization member is required for agent-attested triage.",
                     }
-                );
+                ); }
         }
         var operation =
             disposition == "clear" ? FindingTriageOperation.Clear : FindingTriageOperation.Set;
@@ -157,7 +158,13 @@ public sealed partial class CodeReviewMcpTools
             ),
             cancellationToken
         );
-        object result = outcome switch
+        McpCallTelemetry.Report(outcome switch {
+ FindingTriageOutcome.Applied => "success",
+ FindingTriageOutcome.Forbidden => "denied",
+ FindingTriageOutcome.NotFound => "not_found",
+ _ => "invalid"
+ });
+ object result = outcome switch
         {
             FindingTriageOutcome.Applied applied => new
             {

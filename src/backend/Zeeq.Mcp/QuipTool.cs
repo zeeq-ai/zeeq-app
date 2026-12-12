@@ -22,6 +22,7 @@ public class QuipTool
     ]
     public static string GetQuip(ILogger<QuipTool> logger, ClaimsPrincipal? user)
     {
+        McpCallTelemetry.Report("success");
         var identity = user?.AuthenticatedUser()?.Sub.AsHashedHexString() ?? "unknown";
 
         logger.LogInformation("GetQuip called by user: {User}", identity);

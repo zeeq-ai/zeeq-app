@@ -93,6 +93,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
                 ],
                 "github.comment.lease_unavailable"
             );
+            ReviewOperations.RecordDelivery(message.Kind,"busy");
             LogLeaseUnavailable(logger, targetKey, message.SignalId, workerId);
 
             throw new GitHubCommentLeaseUnavailableException(leaseKey);
@@ -121,6 +122,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
             when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested
             )
         {
+            ReviewOperations.RecordDelivery(message.Kind,"error");
             activity?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
 
             activity?.AddEvent(
@@ -385,6 +387,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
                 "github.comment.render_skipped"
             );
 
+            ReviewOperations.RecordDelivery(message.Kind,"skipped");
             LogCommentRenderSkipped(logger, targetKey, message.Kind);
 
             return;
@@ -452,6 +455,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
             cancellationToken
         );
 
+        ReviewOperations.RecordDelivery(message.Kind,"written");
         LogCommentGitHubUpsertReturned(
             logger,
             targetKey,

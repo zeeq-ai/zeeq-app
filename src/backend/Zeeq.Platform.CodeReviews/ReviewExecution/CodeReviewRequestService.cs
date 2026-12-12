@@ -237,6 +237,7 @@ public sealed partial class CodeReviewRequestService(
             );
             throw;
         }
+        ReviewOperations.Accepted.Add(1,ReviewOperations.Tags(review));
         LogReviewRecordPersisted(
             logger,
             request.OrganizationId,
@@ -245,13 +246,7 @@ public sealed partial class CodeReviewRequestService(
             review.Id
         );
 
-        await PublishImmediateCommentAsync(
-            request,
-            pullRequest,
-            GitHubCommentKinds.Queued,
-            review,
-            cancellationToken
-        );
+        await ReviewOperations.PublishAsync(review,"queued_comment", () => PublishImmediateCommentAsync(request,pullRequest,GitHubCommentKinds.Queued,review,cancellationToken));
         LogImmediateCommentSignalPublished(
             logger,
             request.OrganizationId,
@@ -261,7 +256,7 @@ public sealed partial class CodeReviewRequestService(
             request.SignalId,
             review.Id
         );
-        await PublishRunRequestedAsync(request, pullRequest, review, cancellationToken);
+        await ReviewOperations.PublishAsync(review,"run", () => PublishRunRequestedAsync(request, pullRequest, review, cancellationToken));
         LogRunRequestedSignalPublished(
             logger,
             request.OrganizationId,

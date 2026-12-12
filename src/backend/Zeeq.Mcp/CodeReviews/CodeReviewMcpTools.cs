@@ -171,10 +171,12 @@ public sealed partial class CodeReviewMcpTools
             };
             result = callResult.IsError ? "error" : "success";
 
+            McpCallTelemetry.Report(normalizedAction is "run_review" or "create_upload_url" ? result : "invalid");
             return callResult.DisplayText;
         }
         catch (Exception ex)
         {
+            McpCallTelemetry.Failure(ex,cancellationToken);
             LogToolCallFailed(logger, normalizedAction, ex);
 
             return "Expert code review failed: " + ex.Message;

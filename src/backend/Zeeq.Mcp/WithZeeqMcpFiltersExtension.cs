@@ -156,11 +156,6 @@ internal static partial class SetupMcpFiltersExtensions
                             // tool calls only. Prompt/resource protocol messages can also carry a
                             // `name` parameter; they get their own metrics and must not inflate the
                             // tool-call counter.
-                            ZeeqTelemetry.SetTags([
-                                ("http.user_agent", userAgent),
-                                ("user", user?.Email ?? "unknown-user"),
-                            ]);
-
                             // organization_id/team_id let the metrics pipeline persist these
                             // counters per organization (the capture rule requires organization_id).
                             // Absent when unauthenticated — emitted without the tag, so OTEL is
@@ -207,18 +202,7 @@ internal static partial class SetupMcpFiltersExtensions
                         catch (Exception ex)
                         {
                             var sensitive = IsAuthoringTool(toolName);
-                            var requestParams =
-                                sensitive ? null
-                                : context.JsonRpcMessage is JsonRpcRequest failedRequest
-                                    ? failedRequest.Params?.ToJsonString()
-                                : string.Empty;
-                            RecordMcpFailure(
-                                Activity.Current,
-                                ex,
-                                toolName,
-                                userAgent,
-                                requestParams
-                            );
+                            RecordMcpFailure(Activity.Current, ex, toolName, "", null);
 
                             await context.Server.SendMessageAsync(
                                 new JsonRpcError
@@ -249,7 +233,7 @@ internal static partial class SetupMcpFiltersExtensions
             server.WithRequestFilters(filters =>
             {
                 filters.AddCallToolFilter(next =>
-                    async (context, cancellationToken) =>
+                    (context, cancellationToken) => McpCallTelemetry.MeasureAsync(context.Params,cancellationToken,async () =>
                     {
                         if (
                             context.Params is { } tool
@@ -270,6 +254,7 @@ internal static partial class SetupMcpFiltersExtensions
                                 || string.IsNullOrWhiteSpace(library)
                             )
                             {
+                                McpCallTelemetry.Report("invalid");
                                 return new CallToolResult
                                 {
                                     IsError = true,
@@ -292,6 +277,7 @@ internal static partial class SetupMcpFiltersExtensions
                                 )
                             )
                             {
+                                McpCallTelemetry.Report(audience is null ? "denied" : "not_found");
                                 return new CallToolResult
                                 {
                                     Content =
@@ -326,6 +312,7 @@ internal static partial class SetupMcpFiltersExtensions
                             )
                         {
                             var toolName = context.Params?.Name ?? "unknown";
+                            McpCallTelemetry.Report("invalid");
                             var missingParameter = TryGetMissingParameterName(exception.Message);
 
                             // Still surfaced on the trace: this is a real failed call, it just
@@ -350,7 +337,7 @@ internal static partial class SetupMcpFiltersExtensions
                                 ],
                             };
                         }
-                    }
+                    })
                 );
             });
 
@@ -498,16 +485,11 @@ internal static partial class SetupMcpFiltersExtensions
             );
             return;
         }
-        activity?.AddException(
-            exception,
-            tags:
-            [
-                new("exception_message", exception.Message),
-                new("user_agent", userAgent),
-                new("tool_name", toolName),
-                new("request_params", requestParams),
-            ]
-        );
+        activity?.SetStatus(ActivityStatusCode.Error);
+        activity?.AddEvent(new ActivityEvent("mcp.failure",tags: new ActivityTagsCollection
+        {
+            { "exception.type", exception.GetType().Name }
+        }));
     }
 
     [GeneratedRegex(
