@@ -3,6 +3,7 @@
 #:property Nullable=enable
 #:property PublishAot=false
 #:project ../../src/backend/Zeeq.Data.Postgres/Zeeq.Data.Postgres.csproj
+#:package Microsoft.Bcl.Cryptography@10.0.16
 
 // Reviewer backtesting fixture helper.
 //

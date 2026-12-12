@@ -1,4 +1,5 @@
 using Serilog.Events;
+using Serilog.Formatting.Json;
 
 namespace Zeeq.Runtime.Server.Setup;
 
@@ -38,13 +39,11 @@ internal static class SetupLoggingExtension
 
     private static Serilog.ILogger CreateLogger(IHostEnvironment environment)
     {
-        var logConfiguration = new LoggerConfiguration();
-
-        var resourceAttributes = new Dictionary<string, object>
-        {
-            ["service.name"] = "zeeq",
-            ["service.version"] = GitVersionInfo.TelemetryVersion,
-        };
+        var resource = SetupTelemetryExtension.ResourceAttributes(environment);
+        resource["service.name"] = "zeeq";
+        var logConfiguration = new LoggerConfiguration().WriteTo.OpenTelemetry(options =>
+            options.ResourceAttributes = resource
+        );
 
         if (environment.IsDevelopment())
         {
@@ -55,10 +54,6 @@ internal static class SetupLoggingExtension
 
             logConfiguration
                 .WriteTo.Console(outputTemplate: LoggingConstants.DevelopmentTemplate)
-                .WriteTo.OpenTelemetry(options =>
-                {
-                    options.ResourceAttributes = resourceAttributes;
-                })
                 // Local dev minimum is Debug
                 .MinimumLevel.Debug();
         }
@@ -68,13 +63,7 @@ internal static class SetupLoggingExtension
             logConfiguration
                 .Enrich.WithProperty("GitSha", GitVersionInfo.ShortSha)
                 .Enrich.WithProperty("Version", GitVersionInfo.DisplayVersion)
-                //.WriteTo.Console(new CompactJsonFormatter())
-                .WriteTo.Console(outputTemplate: LoggingConstants.ProductionTemplate)
-                .WriteTo.OpenTelemetry(options =>
-                {
-                    options.ResourceAttributes = resourceAttributes;
-                })
-                // Production, stating minimum is Information
+                .WriteTo.Console(new JsonFormatter(renderMessage: true))
                 .MinimumLevel.Information();
         }
 
@@ -107,11 +96,4 @@ public static class LoggingConstants
     /// <returns>An expression statement used for logging in development environments.</returns>
     public static readonly string DevelopmentTemplate =
         "[{Timestamp:HH:mm:ss.fff} {Level:u3}] {Message:lj} ({Here}){NewLine}{Exception}";
-
-    /// <summary>
-    /// The expression statement for production logging.
-    /// </summary>
-    /// <returns>An expression statement used for logging in production environments.</returns>
-    public static readonly string ProductionTemplate =
-        "[{Level:u3} {Version} {GitSha}] {Message:lj} ({Here}){NewLine}{Exception}";
 }

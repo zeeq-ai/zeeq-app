@@ -63,14 +63,18 @@ public sealed partial class DocumentLibraryMcpTools
             || string.IsNullOrWhiteSpace(rationale)
             || rationale.Length > DocumentAuthoringService.MaxRationaleLength
         )
+        {
             return Counted(
                 UpdateDocumentCounter,
                 "invalid_input",
                 "status: rejected\ncode: invalid_input\nsaved: false\npath, baseHash, diff and rationale are required; rationale must be at most 2000 characters."
             );
+        }
         var resolved = await ResolveLibraryAsync(store, user, library, cancellationToken);
         if (resolved.Error is not null)
+        {
             return Counted(UpdateDocumentCounter, "library_error", resolved.Error);
+        }
         try
         {
             var result = await authoring.UpdateAsync(
@@ -87,7 +91,10 @@ public sealed partial class DocumentLibraryMcpTools
             var message = RenderUpdate(library, result, rationale);
             UpdateDocumentCounter.Add(
                 1,
-                new KeyValuePair<string, object?>("outcome", result.Status.ToCode())
+                new KeyValuePair<string, object?>(
+                    "outcome",
+                    Zeeq.Telemetry.BoundedValue.From(result.Status.ToCode()).Value
+                )
             );
             if (result.Outcome is DiffOutcome.Stale stale)
             {
@@ -104,7 +111,9 @@ public sealed partial class DocumentLibraryMcpTools
                     IsError = true,
                 };
             }
-            return TextResult(message, isError: result.Status != AuthoringStatus.Applied);
+            var response = TextResult(message, isError: result.Status != AuthoringStatus.Applied);
+            McpCallTelemetry.Report(result.Status == AuthoringStatus.Applied ? "success" : "error");
+            return response;
         }
         catch (OperationCanceledException)
         {
@@ -161,14 +170,18 @@ public sealed partial class DocumentLibraryMcpTools
             || string.IsNullOrWhiteSpace(rationale)
             || rationale.Length > DocumentAuthoringService.MaxRationaleLength
         )
+        {
             return Counted(
                 CreateDocumentCounter,
                 "invalid_input",
                 "status: rejected\ncode: invalid_input\nsaved: false\npath, content and rationale are required; rationale must be at most 2000 characters."
             );
+        }
         var resolved = await ResolveLibraryAsync(store, user, library, cancellationToken);
         if (resolved.Error is not null)
+        {
             return Counted(CreateDocumentCounter, "library_error", resolved.Error);
+        }
         try
         {
             var result = await authoring.CreateAsync(
@@ -220,18 +233,35 @@ public sealed partial class DocumentLibraryMcpTools
         bool isError = true
     )
     {
-        counter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+        McpCallTelemetry.Report(
+            !isError ? "success"
+            : outcome is "library_error" or "missing_org" or "invalid_input" ? outcome
+            : "error"
+        );
+        counter.Add(
+            1,
+            new KeyValuePair<string, object?>(
+                "outcome",
+                Zeeq.Telemetry.BoundedValue.From(outcome).Value
+            )
+        );
         return TextResult(text, isError);
     }
 
     internal static string RenderUpdate(string library, AuthoringResult result, string rationale)
     {
         if (result.Status == AuthoringStatus.Applied)
+        {
             return $"status: applied\nDocument updated: {library}{result.Document!.Path}\npreviousHash: {result.PreviousHash}\nnewHash: {result.Document.ContentHash}\nrationale: {JsonSerializer.Serialize(rationale)}\n<instruction_for_agents>Tell the user the document was updated and that its audit snapshot supports manual recovery. Use newHash for the next edit.</instruction_for_agents>";
+        }
         if (result.Status == AuthoringStatus.Stale)
+        {
             return "status: stale\nsaved: false\n<instruction_for_agents>Rebuild the diff using the current content in the next JSON content block. Show the revised diff before retrying.</instruction_for_agents>";
+        }
         if (result.Status == AuthoringStatus.NotFound)
+        {
             return "status: rejected\ncode: not_found\nsaved: false";
+        }
         if (result.Status == AuthoringStatus.NotEditable && result.Document is not null)
         {
             var info = DocumentAuthoringMetadata.Describe(result.Document);
@@ -269,7 +299,9 @@ public sealed partial class DocumentLibraryMcpTools
     private static string RenderCreate(string library, AuthoringResult result)
     {
         if (result.Status == AuthoringStatus.Created)
+        {
             return $"status: created\nDocument created: {library}{result.Document!.Path} (agent-authored, live now)\ncontentHash: {result.Document.ContentHash}\n<instruction_for_agents>Tell the user the path and use this hash for a later edit.</instruction_for_agents>";
+        }
         if (result.Status == AuthoringStatus.Exists && result.Document is not null)
         {
             var info = DocumentAuthoringMetadata.Describe(result.Document);

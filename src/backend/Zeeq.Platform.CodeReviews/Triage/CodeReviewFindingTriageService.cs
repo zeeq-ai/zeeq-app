@@ -119,6 +119,7 @@ internal sealed partial class CodeReviewFindingTriageService(
         activity?.SetTag("triage.occurrence_key", row?.OccurrenceKey);
         activity?.SetTag("triage.disposition", row?.Disposition?.ToString());
         activity?.SetTag("triage.approval_state", row?.ApprovalState.ToString());
+#pragma warning disable ZTEL002 // Legacy analytics tags are filtered by the ZeeqTelemetry.Metrics OTLP view.
         TriageCounter.Add(
             1,
             new("channel", request.Channel.ToString()),
@@ -126,6 +127,7 @@ internal sealed partial class CodeReviewFindingTriageService(
             new("approval_state", row?.ApprovalState.ToString()),
             new("outcome", outcomeName)
         );
+#pragma warning restore ZTEL002
         return outcome;
     }
 

@@ -1,12 +1,12 @@
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
-using Zeeq.Core.Common;
-using Zeeq.Core.Models;
-using Zeeq.Platform.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Open.ChannelExtensions;
+using Zeeq.Core.Common;
+using Zeeq.Core.Models;
+using Zeeq.Platform.Messaging;
 
 namespace Zeeq.Platform.Metrics;
 
@@ -35,24 +35,40 @@ namespace Zeeq.Platform.Metrics;
 /// rethrown, so metrics can never take a producer process down.
 /// </para>
 /// </remarks>
-public sealed partial class MetricsIngestionHostedService(
-    IServiceScopeFactory scopeFactory,
-    ILogger<MetricsIngestionHostedService> logger
-) : BackgroundService
+public sealed partial class MetricsIngestionHostedService : BackgroundService
 {
+    private readonly IServiceScopeFactory scopeFactory;
+    private readonly ILogger<MetricsIngestionHostedService> logger;
+    private readonly Channel<MetricSample> _channel;
+
+    /// <summary>Count dropped writes through the channel callback. DropWrite reports a successful TryWrite even when full.</summary>
+    public MetricsIngestionHostedService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<MetricsIngestionHostedService> logger
+    )
+    {
+        this.scopeFactory = scopeFactory;
+        this.logger = logger;
+        _channel = Channel.CreateBounded<MetricSample>(
+            new BoundedChannelOptions(ChannelCapacity)
+            {
+                FullMode = BoundedChannelFullMode.DropWrite,
+                SingleReader = true,
+                SingleWriter = false,
+            },
+            _ => RecordDrop()
+        );
+    }
+
+    private void RecordDrop()
+    {
+        Interlocked.Increment(ref _dropped);
+        PipelineTelemetry.Dropped.Add(1);
+    }
+
     private const int ChannelCapacity = 10_000;
     private const int FlushBatchSize = 1_000;
     private static readonly TimeSpan FlushLinger = TimeSpan.FromSeconds(2);
-
-    // DropWrite: a full channel discards the *new* sample (NFR-4). SingleReader:
-    // only the flush loop reads.
-    private readonly Channel<MetricSample> _channel = Channel.CreateBounded<MetricSample>(
-        new BoundedChannelOptions(ChannelCapacity)
-        {
-            FullMode = BoundedChannelFullMode.DropWrite,
-            SingleReader = true,
-        }
-    );
 
     private long _dropped;
 
@@ -151,9 +167,10 @@ public sealed partial class MetricsIngestionHostedService(
             return;
         }
 
+        PipelineTelemetry.Captured.Add(1);
         if (!_channel.Writer.TryWrite(sample))
         {
-            Interlocked.Increment(ref _dropped);
+            RecordDrop();
         }
     }
 
@@ -179,10 +196,12 @@ public sealed partial class MetricsIngestionHostedService(
                 new MetricBatchMessage { Samples = batch },
                 cancellationToken
             );
+            PipelineTelemetry.Published.Add(batch.Count);
             LogBatchPublished(logger, batch.Count);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            PipelineTelemetry.Failed.Add(batch.Count);
             LogPublishFailed(ex, logger, batch.Count);
         }
     }

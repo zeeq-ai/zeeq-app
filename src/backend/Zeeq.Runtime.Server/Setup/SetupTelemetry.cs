@@ -1,5 +1,7 @@
 using System.Data;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using OpenTelemetry;
 using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Metrics;
@@ -7,6 +9,9 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Zeeq.Core.Common;
 using Zeeq.Core.Llm;
+using Zeeq.Mcp;
+using Zeeq.Platform.CodeReviews;
+using Zeeq.Platform.Metrics;
 
 namespace Zeeq.Runtime.Server.Setup;
 
@@ -16,11 +21,16 @@ namespace Zeeq.Runtime.Server.Setup;
 /// </summary>
 internal static class SetupTelemetryExtension
 {
-    private static readonly IEnumerable<KeyValuePair<string, object>> DefaultAttributes =
-        new Dictionary<string, object>
+    internal static Dictionary<string, object> ResourceAttributes(IHostEnvironment environment) =>
+        new()
         {
             ["service"] = "zeeq",
             ["service.version"] = GitVersionInfo.TelemetryVersion,
+            ["zeeq.role"] = ZeeqRuntimeMode.Current == ZeeqRunMode.Worker ? "worker" : "web",
+            ["deployment.environment.name"] = environment.EnvironmentName,
+            ["cloud.region"] = Environment.GetEnvironmentVariable("AWS_REGION")
+                ?? Environment.GetEnvironmentVariable("GCP_REGION")
+                ?? (environment.IsDevelopment() ? "local" : "unknown"),
         };
 
     extension(IServiceCollection services)
@@ -29,15 +39,39 @@ internal static class SetupTelemetryExtension
         /// Adds OpenTelemetry tracing, metrics, and logging to the service collection.
         /// </summary>
         /// <returns>The service collection with telemetry added.</returns>
-        public IServiceCollection AddZeeqTelemetry()
+        public IServiceCollection AddZeeqTelemetry(IHostEnvironment environment)
         {
             ConfigureTracePropagation();
+            if (
+                ZeeqRuntimeMode.Current == ZeeqRunMode.Worker
+                || (
+                    environment.IsDevelopment()
+                    && ZeeqRuntimeMode.MessagingRole != ZeeqMessagingRuntimeRole.Producer
+                )
+            )
+            {
+                services.AddHostedService<ReviewBacklogService>();
+            }
 
             services
                 .AddOpenTelemetry()
-                .ConfigureResource(r => r.AddService("zeeq").AddAttributes(DefaultAttributes))
+                .ConfigureResource(r =>
+                    r.AddService("zeeq").AddAttributes(ResourceAttributes(environment))
+                )
                 .WithTracing(b =>
                 {
+                    foreach (var name in McpTelemetryManifest.ActivitySourceNames)
+                    {
+                        b.AddSource(name);
+                    }
+                    foreach (var name in ReviewTelemetryManifest.ActivitySourceNames)
+                    {
+                        b.AddSource(name);
+                    }
+                    foreach (var name in PipelineTelemetryManifest.ActivitySourceNames)
+                    {
+                        b.AddSource(name);
+                    }
                     b.AddSource(
                             ZeeqTelemetry.Tracer.Name,
                             ZeeqTelemetry.ActivitySourceName,
@@ -48,28 +82,117 @@ internal static class SetupTelemetryExtension
                             "Private.InternalDiagnostics.System.Net.Http"
                         )
                         .SetSampler(new ZeeqTraceSampler())
-                        .AddAspNetCoreInstrumentation(config =>
-                        {
-                            config.RecordException = true;
-                        })
+                        .AddAspNetCoreInstrumentation()
                         .AddHttpClientInstrumentation()
                         .AddEntityFrameworkCoreInstrumentation(config =>
                         {
                             config.Filter = (_, _) => Activity.Current is not null;
                             config.EnrichWithIDbCommand = EnrichEfCommandActivity;
                         })
-                        .ConfigureResource(r =>
-                            r.AddService("zeeq").AddAttributes(DefaultAttributes)
-                        );
+                        .AddProcessor(new OperationalTracePrivacy())
+                        .AddOtlpExporter();
                 })
-                .WithMetrics(b =>
-                    b.AddMeter("*").AddAspNetCoreInstrumentation().AddHttpClientInstrumentation()
-                )
-                .WithLogging()
-                .UseOtlpExporter();
+                .WithMetrics(ConfigureMetrics);
 
             return services;
         }
+    }
+
+    private static void ConfigureMetrics(MeterProviderBuilder builder)
+    {
+        foreach (var name in McpTelemetryManifest.MeterNames)
+        {
+            builder.AddMeter(name);
+        }
+        foreach (var name in ReviewTelemetryManifest.MeterNames)
+        {
+            builder.AddMeter(name);
+        }
+        foreach (var name in PipelineTelemetryManifest.MeterNames)
+        {
+            builder.AddMeter(name);
+        }
+        builder
+            .AddMeter(
+                ReviewBacklogService.MeterName,
+                ZeeqTelemetry.Metrics.Name,
+                LlmTelemetry.ActivitySourceName,
+                "Microsoft.AspNetCore.Hosting",
+                "Microsoft.AspNetCore.Server.Kestrel",
+                "Microsoft.AspNetCore.MemoryPool",
+                "Microsoft.AspNetCore.Routing",
+                "Microsoft.AspNetCore.Diagnostics",
+                "Microsoft.EntityFrameworkCore",
+                "System.Net.Http",
+                "System.Net.NameResolution",
+                "System.Runtime",
+                "Npgsql",
+                "Paramore.Brighter",
+                "Microsoft.Extensions.AI",
+                "Microsoft.Agents.AI"
+            )
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation();
+
+        // Views affect OTLP aggregation only. The organization listener still receives
+        // the original measurements and all of their attribution tags.
+        builder.AddView(instrument =>
+            ReferenceEquals(instrument.Meter, ZeeqTelemetry.Metrics)
+                ? new MetricStreamConfiguration
+                {
+                    TagKeys = ["kind", "degraded", "result", "outcome", "status"],
+                }
+                : null
+        );
+        builder.AddView(
+            "zeeq.mcp.call.duration",
+            new ExplicitBucketHistogramConfiguration
+            {
+                Boundaries = [.005, .01, .025, .05, .1, .25, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300],
+            }
+        );
+        builder.AddView(
+            "zeeq.mcp.search.results",
+            new ExplicitBucketHistogramConfiguration
+            {
+                Boundaries = [0, 1, 2, 3, 5, 10, 15, 25, 50],
+            }
+        );
+        foreach (
+            var name in new[]
+            {
+                "zeeq.review.wait.duration",
+                "zeeq.review.execution.duration",
+                "zeeq.review.production.duration",
+            }
+        )
+        {
+            builder.AddView(
+                name,
+                new ExplicitBucketHistogramConfiguration
+                {
+                    Boundaries =
+                    [
+                        1,
+                        5,
+                        10,
+                        15,
+                        30,
+                        60,
+                        120,
+                        240,
+                        300,
+                        600,
+                        900,
+                        1200,
+                        1800,
+                        2700,
+                        3600,
+                    ],
+                }
+            );
+        }
+        builder.AddOtlpExporter();
     }
 
     /// <summary>
@@ -112,6 +235,14 @@ internal static class SetupTelemetryExtension
         activity.DisplayName = $"SQL: {metadata.OperationName}";
         activity.SetTag("db.operation.name", metadata.OperationName);
         activity.SetTag("zeeq.db.operation", metadata.OperationName);
+        activity.SetTag("zeeq.db.parameter_count", command.Parameters.Count);
+
+        // Only these reviewed search statements bind every caller value as a parameter.
+        // General EF command text can contain literals. Never read the parameter values.
+        if (activity.IsAllDataRequested && command.Parameters.Count > 0)
+        {
+            AddSearchTemplate(activity, metadata.OperationName, command.CommandText);
+        }
 
         if (metadata.MemberName is not null)
         {
@@ -132,6 +263,48 @@ internal static class SetupTelemetryExtension
         if (metadata is { FilePath: not null, LineNumber: not null })
         {
             activity.SetTag("zeeq.db.call_site", $"{metadata.FilePath}:{metadata.LineNumber}");
+        }
+    }
+
+    private static void AddSearchTemplate(Activity activity, string operation, string commandText)
+    {
+        // Fingerprint the exact reviewed statement after removing EF tags. An operation
+        // name alone cannot guarantee that a future change still binds every value.
+        var expected = operation switch
+        {
+            "documents.library_document.search" =>
+                "2F2B3E6F08E5B3EFDEB2A619144E08C9D226524C4163A6C67D817481E0FDEF75",
+            "documents.library_document_snippet.search.full_text" =>
+                "F05A4FBC3D89DD5A95F247F7DAEA4464A89A3182F42A1EAB9A23AF22126FF1B6",
+            "documents.library_document_snippet.search.hybrid" =>
+                "7967EC87DE0066DF48CE393EEE9907349CA5844637A06FB4E8C392CF259F721E",
+            "documents.public_document_snippet.search.full_text" =>
+                "099EFB0506FF45CA9E282AA54B1613BEEBCD4F2A926C04272F3FA67138B8535F",
+            "documents.public_document_snippet.search.hybrid" =>
+                "7AB4E0472490EB37FEF51EB85285DA6D6B51D4989A4C77947E98CFB6FB94292A",
+            _ => null,
+        };
+        if (expected is null)
+        {
+            return;
+        }
+
+        var sql = commandText.AsSpan().Trim();
+        while (sql.StartsWith("--", StringComparison.Ordinal))
+        {
+            var end = sql.IndexOf('\n');
+            if (end < 0)
+            {
+                return;
+            }
+            sql = sql[(end + 1)..].TrimStart();
+        }
+
+        var statement = sql.ToString().ReplaceLineEndings("\n");
+        var actual = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(statement)));
+        if (actual == expected)
+        {
+            activity.SetTag("zeeq.db.query_template", statement);
         }
     }
 

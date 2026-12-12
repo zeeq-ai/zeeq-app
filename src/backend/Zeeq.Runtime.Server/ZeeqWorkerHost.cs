@@ -35,13 +35,14 @@ internal static class ZeeqWorkerHost
 
         builder.AddZeeqLogging();
 
-        Log.Information(
-            "zeeq-runtime {Version} ({Sha}) built {BuildTimeUtc} UTC ({BuildTimeEst})",
-            GitVersionInfo.DisplayVersion,
-            GitVersionInfo.Sha ?? "unknown",
-            GitVersionInfo.BuildTimeUtc?.ToString("o"),
-            GitVersionInfo.BuildTimeEst ?? "unknown"
-        );
+        Log.ForContext("SourceContext", "Zeeq.Runtime.Server.ZeeqWorkerHost")
+            .Information(
+                "zeeq-runtime {Version} ({Sha}) built {BuildTimeUtc} UTC ({BuildTimeEst})",
+                GitVersionInfo.DisplayVersion,
+                GitVersionInfo.Sha ?? "unknown",
+                GitVersionInfo.BuildTimeUtc?.ToString("o"),
+                GitVersionInfo.BuildTimeEst ?? "unknown"
+            );
 
         try
         {
@@ -73,7 +74,7 @@ internal static class ZeeqWorkerHost
             builder.Services.AddHostedService<ZeeqIngestWorkspaceStartupCheck>();
 
             builder
-                .Services.AddZeeqTelemetry()
+                .Services.AddZeeqTelemetry(builder.Environment)
                 .AddZeeqData(workerAppSettings)
                 .AddZeeqCache(workerAppSettings)
                 .AddZeeqMessaging(

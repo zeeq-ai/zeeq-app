@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Zeeq.Core.Common;
 using Zeeq.Core.Llm;
 using Zeeq.Core.Models;
@@ -141,6 +142,11 @@ public sealed partial class CodeReviewLlmTierResolver
                         Endpoint = descriptor.Endpoint ?? "",
                     }
                 );
+        // Frozen evaluations own a fresh client. Keep their inputs off the inner chat span too.
+        if (client.GetService<OpenTelemetryChatClient>() is { } telemetry)
+        {
+            telemetry.EnableSensitiveData = false;
+        }
         var source = descriptor.CredentialSource switch
         {
             CodeReviewEvaluationCredentialSource.SystemDefault =>

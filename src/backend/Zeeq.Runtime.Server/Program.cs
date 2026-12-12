@@ -48,13 +48,14 @@ builder.Configuration.AddZeeqConfigJson();
 
 builder.AddZeeqLogging();
 
-Log.Information(
-    "zeeq-runtime {Version} ({Sha}) built {BuildTimeUtc} UTC ({BuildTimeEst})",
-    GitVersionInfo.DisplayVersion,
-    GitVersionInfo.Sha ?? "unknown",
-    GitVersionInfo.BuildTimeUtc?.ToString("o"),
-    GitVersionInfo.BuildTimeEst ?? "unknown"
-);
+Log.ForContext("SourceContext", "Zeeq.Runtime.Server.Program")
+    .Information(
+        "zeeq-runtime {Version} ({Sha}) built {BuildTimeUtc} UTC ({BuildTimeEst})",
+        GitVersionInfo.DisplayVersion,
+        GitVersionInfo.Sha ?? "unknown",
+        GitVersionInfo.BuildTimeUtc?.ToString("o"),
+        GitVersionInfo.BuildTimeEst ?? "unknown"
+    );
 
 var appSettings = builder.Configuration.GetSection(nameof(AppSettings)).Get<AppSettings>()
     ?? throw new InvalidOperationException("AppSettings configuration is required.");
@@ -77,7 +78,7 @@ builder
     .Services.AddRequestDecompression()
     .AddExceptionHandler<ZeeqHttpExceptionHandler>()
     .AddZeeqResponseCompression()
-    .AddZeeqTelemetry()
+    .AddZeeqTelemetry(builder.Environment)
     .AddZeeqRateLimiting()
     .AddZeeqOpenApiConfig()
     .AddZeeqJsonConfig()

@@ -373,7 +373,14 @@ public sealed partial class CodeReviewMcpTools
 
     private static string RecordGetReviewFindingsCall(string result, string response)
     {
-        GetReviewFindingsCounter.Add(1, new KeyValuePair<string, object?>("result", result));
+        McpCallTelemetry.Report(result);
+        GetReviewFindingsCounter.Add(
+            1,
+            new KeyValuePair<string, object?>(
+                "result",
+                Zeeq.Telemetry.BoundedValue.From(result).Value
+            )
+        );
 
         return response;
     }

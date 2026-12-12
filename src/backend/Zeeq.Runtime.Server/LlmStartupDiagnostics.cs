@@ -1,5 +1,5 @@
-using Zeeq.Core.Llm;
 using Serilog;
+using Zeeq.Core.Llm;
 
 namespace Zeeq.Runtime.Server;
 
@@ -26,17 +26,18 @@ internal static class LlmStartupDiagnostics
     /// </summary>
     public static void LogEmbeddingConfigurationStatus(LlmSettings settings)
     {
+        var logger = Log.ForContext(typeof(LlmStartupDiagnostics));
         switch (SetupLlm.DescribeEmbeddingConfiguration(settings))
         {
             case LlmEmbeddingConfigurationStatus.Disabled:
-                Log.Information(
+                logger.Information(
                     "Snippet embeddings disabled (AppSettings:Llm:Embeddings:Enabled=false) — "
                         + "the sweep will index snippets for full-text search only."
                 );
                 break;
 
             case LlmEmbeddingConfigurationStatus.MissingApiKey:
-                Log.Warning(
+                logger.Warning(
                     "Snippet embeddings are enabled but AppSettings:Llm:Embeddings:ApiKey is not "
                         + "set — the embedding pipeline will fail at the first provider call. Set "
                         + "it via user-secrets locally or Secret Manager in production."
@@ -44,7 +45,7 @@ internal static class LlmStartupDiagnostics
                 break;
 
             case LlmEmbeddingConfigurationStatus.PlaceholderApiKey:
-                Log.Warning(
+                logger.Warning(
                     "Snippet embeddings are enabled but AppSettings:Llm:Embeddings:ApiKey still "
                         + "holds its appsettings.json placeholder value — the real key was never "
                         + "bound. Set it via user-secrets locally or Secret Manager in production."
@@ -52,7 +53,7 @@ internal static class LlmStartupDiagnostics
                 break;
 
             case LlmEmbeddingConfigurationStatus.Configured:
-                Log.Information(
+                logger.Information(
                     "Snippet embeddings configured. Model={Model}; Dimensions={Dimensions}",
                     settings.Embeddings.Model,
                     settings.Embeddings.Dimensions

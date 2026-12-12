@@ -28,6 +28,7 @@
     />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection.Extensions" Version="10.0.13" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.13" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -108,6 +109,7 @@
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
     <PackageVersion Include="Tiktoken" Version="3.1.5" />
     <PackageVersion Include="ToonSharp" Version="1.0.0" />
+    <PackageVersion Include="Zeeq.Telemetry" Version="1.0.0" />
     <PackageVersion Include="Zeeq.Biome" Version="1.1.0" />
     <PackageVersion Include="Zeeq.Biome.EntityFrameworkCore" Version="1.1.0" />
     <PackageVersion Include="TUnit" Version="1.56.0" />

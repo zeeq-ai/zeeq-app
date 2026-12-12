@@ -93,6 +93,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
                 ],
                 "github.comment.lease_unavailable"
             );
+            ReviewOperations.RecordDelivery(message.Kind, "busy");
             LogLeaseUnavailable(logger, targetKey, message.SignalId, workerId);
 
             throw new GitHubCommentLeaseUnavailableException(leaseKey);
@@ -116,11 +117,13 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
             await AwaitWorkWithRenewalAsync(workTask, renewalTask, workCts);
 
             LogCommentWriteWorkCompleted(logger, targetKey, message.Kind, message.SignalId);
+            ReviewOperations.RecordDelivery(message.Kind, await workTask ? "written" : "skipped");
         }
         catch (Exception ex)
             when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested
             )
         {
+            ReviewOperations.RecordDelivery(message.Kind, "error");
             activity?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
 
             activity?.AddEvent(
@@ -129,7 +132,6 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
                     ("github.comment.kind", message.Kind),
                     ("github.comment.signal_id", message.SignalId),
                     ("exception.type", ex.GetType().Name),
-                    ("exception.message", ex.Message),
                 ],
                 "github.comment.write_failed"
             );
@@ -315,7 +317,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
     /// resolves or scans GitHub before rendering. When a scan recovers a comment
     /// id, the anchor is repaired before the final write path continues.
     /// </remarks>
-    private async Task RenderAndWriteAsync(
+    private async Task<bool> RenderAndWriteAsync(
         GitHubCommentWriteRequested message,
         string workerId,
         CancellationToken cancellationToken
@@ -387,7 +389,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
 
             LogCommentRenderSkipped(logger, targetKey, message.Kind);
 
-            return;
+            return false;
         }
 
         var context = await LoadRenderContextAsync(message, cancellationToken);
@@ -482,6 +484,7 @@ public sealed partial class GitHubCommentWriteRequestedHandler(
         );
 
         LogCommentUpsertCompleted(logger, targetKey, message.Kind, commentId);
+        return true;
     }
 
     /// <summary>

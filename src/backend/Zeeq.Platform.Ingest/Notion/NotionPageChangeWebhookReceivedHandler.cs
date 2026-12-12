@@ -51,7 +51,10 @@ public sealed partial class NotionPageChangeWebhookReceivedHandler(
         {
             WebhooksNoOp.Add(
                 1,
-                new KeyValuePair<string, object?>("reason", observation.ToString())
+                new KeyValuePair<string, object?>(
+                    "reason",
+                    Zeeq.Telemetry.BoundedValue.From(observation.ToString()).Value
+                )
             );
             LogWebhookIgnored(
                 logger,

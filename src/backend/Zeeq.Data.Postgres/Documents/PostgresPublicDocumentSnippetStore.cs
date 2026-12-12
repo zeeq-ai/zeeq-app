@@ -274,6 +274,7 @@ internal sealed class PostgresPublicDocumentSnippetStore(PostgresDbContext db)
                     LIMIT {query.Limit}
                     """
                 )
+                .TagWithOperationCallSite("documents.public_document_snippet.search.hybrid")
                 .ToListAsync(ct)
             : await db
                 .Database.SqlQuery<SnippetSearchRow>(
@@ -307,6 +308,7 @@ internal sealed class PostgresPublicDocumentSnippetStore(PostgresDbContext db)
                     LIMIT {query.Limit}
                     """
                 )
+                .TagWithOperationCallSite("documents.public_document_snippet.search.full_text")
                 .ToListAsync(ct);
 
         return rows;

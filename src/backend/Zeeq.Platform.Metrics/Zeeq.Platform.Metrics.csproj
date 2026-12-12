@@ -3,7 +3,11 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <WarningsAsErrors>$(WarningsAsErrors);ZTEL043;ZTEL044</WarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Zeeq.Telemetry" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Zeeq.Platform.Metrics.Tests" />
   </ItemGroup>
