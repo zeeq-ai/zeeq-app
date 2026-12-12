@@ -16,14 +16,14 @@ internal sealed class ReviewBacklogService(
 
     // Join the complete partition key. Counting only active locks would hide stranded work.
     internal const string Query = """
-        SELECT extract(epoch FROM now())::bigint AS observed,
-            count(*) FILTER (WHERE r.status = 'Pending') AS pending,
-            count(*) FILTER (WHERE r.status = 'Running') AS running,
-            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Pending')),0)::float8 AS pending_age,
-            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Running')),0)::float8 AS running_age,
-            count(*) FILTER (WHERE r.status = 'Pending' AND r.created_at_utc <= now() - interval '30 minutes') AS stalled,
-            count(*) FILTER (WHERE l.code_review_record_id IS NULL) AS missing,
-            count(*) FILTER (WHERE l.expires_at_utc <= now()) AS expired
+        SELECT extract(epoch FROM now())::bigint AS "Observed",
+            count(*) FILTER (WHERE r.status = 'Pending') AS "Pending",
+            count(*) FILTER (WHERE r.status = 'Running') AS "Running",
+            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Pending')),0)::float8 AS "PendingAge",
+            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Running')),0)::float8 AS "RunningAge",
+            count(*) FILTER (WHERE r.status = 'Pending' AND r.created_at_utc <= now() - interval '30 minutes') AS "Stalled",
+            count(*) FILTER (WHERE l.code_review_record_id IS NULL) AS "Missing",
+            count(*) FILTER (WHERE l.expires_at_utc <= now()) AS "Expired"
         FROM zeeq.code_review_records r
         LEFT JOIN zeeq.code_review_active_locks l
           ON l.organization_id = r.organization_id AND l.pull_request_record_id = r.pull_request_record_id
@@ -32,30 +32,31 @@ internal sealed class ReviewBacklogService(
           AND r.disabled_at_utc IS NULL
         """;
 
+    // Pin the projection to the quoted SQL aliases despite the global snake_case convention.
     private sealed class Snapshot
     {
-        [Column("observed")]
+        [Column(nameof(Observed))]
         public long Observed { get; init; }
 
-        [Column("pending")]
+        [Column(nameof(Pending))]
         public long Pending { get; init; }
 
-        [Column("running")]
+        [Column(nameof(Running))]
         public long Running { get; init; }
 
-        [Column("pending_age")]
+        [Column(nameof(PendingAge))]
         public double PendingAge { get; init; }
 
-        [Column("running_age")]
+        [Column(nameof(RunningAge))]
         public double RunningAge { get; init; }
 
-        [Column("stalled")]
+        [Column(nameof(Stalled))]
         public long Stalled { get; init; }
 
-        [Column("missing")]
+        [Column(nameof(Missing))]
         public long Missing { get; init; }
 
-        [Column("expired")]
+        [Column(nameof(Expired))]
         public long Expired { get; init; }
     }
 
