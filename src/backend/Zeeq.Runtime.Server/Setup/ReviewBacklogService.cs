@@ -32,16 +32,32 @@ internal sealed class ReviewBacklogService(
           AND r.disabled_at_utc IS NULL
         """;
 
-    private sealed record Snapshot(
-        [property: Column("observed")] long Observed,
-        [property: Column("pending")] long Pending,
-        [property: Column("running")] long Running,
-        [property: Column("pending_age")] double PendingAge,
-        [property: Column("running_age")] double RunningAge,
-        [property: Column("stalled")] long Stalled,
-        [property: Column("missing")] long Missing,
-        [property: Column("expired")] long Expired
-    );
+    private sealed class Snapshot
+    {
+        [Column("observed")]
+        public long Observed { get; init; }
+
+        [Column("pending")]
+        public long Pending { get; init; }
+
+        [Column("running")]
+        public long Running { get; init; }
+
+        [Column("pending_age")]
+        public double PendingAge { get; init; }
+
+        [Column("running_age")]
+        public double RunningAge { get; init; }
+
+        [Column("stalled")]
+        public long Stalled { get; init; }
+
+        [Column("missing")]
+        public long Missing { get; init; }
+
+        [Column("expired")]
+        public long Expired { get; init; }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
