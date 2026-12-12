@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Reflection;
+using Microsoft.Extensions.Logging;
+using Octokit.Webhooks;
+using Paramore.Brighter;
 using Zeeq.Core.Common;
 using Zeeq.Core.Models;
 using Zeeq.Platform.CodeReviews;
 using Zeeq.Platform.Messaging;
-using Microsoft.Extensions.Logging;
-using Octokit.Webhooks;
-using Paramore.Brighter;
 
 namespace Zeeq.Integrations.GitHub;
 
@@ -217,10 +217,12 @@ public partial class ZeeqGitHubWebhookEventProcessor(
     /// </remarks>
     private static Activity? StartWebhookTrace(GitHubWebhookMetadata metadata)
     {
+#pragma warning disable ZTEL002 // Legacy analytics tags are filtered by the ZeeqTelemetry.Metrics OTLP view.
         GitHubTelemetry.WebhooksReceived.Add(
             1,
             new KeyValuePair<string, object?>("github.event", metadata.EventName)
         );
+#pragma warning restore ZTEL002
 
         return ZeeqTelemetry.Trace(
             [
@@ -258,10 +260,12 @@ public partial class ZeeqGitHubWebhookEventProcessor(
     /// </remarks>
     private static void RecordNoOp(string eventName)
     {
+#pragma warning disable ZTEL002 // Legacy analytics tags are filtered by the ZeeqTelemetry.Metrics OTLP view.
         GitHubTelemetry.WebhooksNoOp.Add(
             1,
             new KeyValuePair<string, object?>("github.event", eventName)
         );
+#pragma warning restore ZTEL002
     }
 
     /// <summary>

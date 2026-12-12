@@ -20,6 +20,7 @@ internal static class CodeReviewCostTelemetry
             return;
         }
 
+#pragma warning disable ZTEL002 // Legacy analytics tags are filtered by the ZeeqTelemetry.Metrics OTLP view.
         ReviewCostHistogram.Record(
             (double)costUsd,
             [
@@ -41,5 +42,6 @@ internal static class CodeReviewCostTelemetry
                 new("cost_catalog_version", review.CostCatalogVersion),
             ]
         );
+#pragma warning restore ZTEL002
     }
 }

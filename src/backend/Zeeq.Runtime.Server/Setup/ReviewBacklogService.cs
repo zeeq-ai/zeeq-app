@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Zeeq.Data.Postgres;
@@ -32,14 +33,14 @@ internal sealed class ReviewBacklogService(
         """;
 
     private sealed record Snapshot(
-        long Observed,
-        long Pending,
-        long Running,
-        double PendingAge,
-        double RunningAge,
-        long Stalled,
-        long Missing,
-        long Expired
+        [property: Column("observed")] long Observed,
+        [property: Column("pending")] long Pending,
+        [property: Column("running")] long Running,
+        [property: Column("pending_age")] double PendingAge,
+        [property: Column("running_age")] double RunningAge,
+        [property: Column("stalled")] long Stalled,
+        [property: Column("missing")] long Missing,
+        [property: Column("expired")] long Expired
     );
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

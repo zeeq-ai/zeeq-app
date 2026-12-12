@@ -189,6 +189,7 @@ public sealed partial class CodeReviewMcpTools
 
             var userId = user?.AuthenticatedUser()?.Sub ?? "unknown";
 
+#pragma warning disable ZTEL002 // Legacy analytics tags are filtered by the ZeeqTelemetry.Metrics OTLP view.
             ExpertCodeReviewCounter.Add(
                 1,
                 new KeyValuePair<string, object?>("action", normalizedAction),
@@ -201,6 +202,7 @@ public sealed partial class CodeReviewMcpTools
                 new KeyValuePair<string, object?>("action", normalizedAction),
                 new KeyValuePair<string, object?>("result", result)
             );
+#pragma warning restore ZTEL002
         }
     }
 

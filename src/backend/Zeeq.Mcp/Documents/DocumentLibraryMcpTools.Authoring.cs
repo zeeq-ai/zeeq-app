@@ -91,7 +91,10 @@ public sealed partial class DocumentLibraryMcpTools
             var message = RenderUpdate(library, result, rationale);
             UpdateDocumentCounter.Add(
                 1,
-                new KeyValuePair<string, object?>("outcome", result.Status.ToCode())
+                new KeyValuePair<string, object?>(
+                    "outcome",
+                    Zeeq.Telemetry.BoundedValue.From(result.Status.ToCode()).Value
+                )
             );
             if (result.Outcome is DiffOutcome.Stale stale)
             {
@@ -235,7 +238,13 @@ public sealed partial class DocumentLibraryMcpTools
             : outcome is "library_error" or "missing_org" or "invalid_input" ? outcome
             : "error"
         );
-        counter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+        counter.Add(
+            1,
+            new KeyValuePair<string, object?>(
+                "outcome",
+                Zeeq.Telemetry.BoundedValue.From(outcome).Value
+            )
+        );
         return TextResult(text, isError);
     }
 

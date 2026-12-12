@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Zeeq.Core.Common;
 using Zeeq.Platform.Messaging;
-using Microsoft.Extensions.Logging;
 
 namespace Zeeq.Platform.CodeReviews;
 
@@ -56,8 +56,14 @@ public sealed partial class GitHubCommentReactionRequestedHandler(
 
         GitHubReactionTelemetry.ReactionWrites.Add(
             1,
-            new KeyValuePair<string, object?>("outcome", FormatOutcome(outcome)),
-            new KeyValuePair<string, object?>("target.kind", message.Target.Kind.ToString())
+            new KeyValuePair<string, object?>(
+                "outcome",
+                Zeeq.Telemetry.BoundedValue.From(FormatOutcome(outcome)).Value
+            ),
+            new KeyValuePair<string, object?>(
+                "target.kind",
+                Zeeq.Telemetry.BoundedValue.From(message.Target.Kind.ToString()).Value
+            )
         );
         activity?.SetTag("github.reaction.outcome", FormatOutcome(outcome));
         activity?.SetTag("github.reaction.target_kind", message.Target.Kind.ToString());
