@@ -4,6 +4,7 @@
 #:property TreatWarningsAsErrors=true
 #:property PublishAot=false
 #:project ../../src/backend/Zeeq.Data.Postgres/Zeeq.Data.Postgres.csproj
+#:package Microsoft.Bcl.Cryptography@10.0.16
 #:package Zeeq.Biome@1.1.0
 
 using System.Net;
