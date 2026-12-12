@@ -6,12 +6,12 @@ using Zeeq.Data.Postgres;
 namespace Zeeq.Runtime.Server.Setup;
 
 /// <summary>Observe durable work even if a dispatch was lost and no handler ever ran.</summary>
-internal sealed class ReviewBacklogService(
-    IServiceScopeFactory scopes,
-    ILogger<ReviewBacklogService> logger
-) : BackgroundService
+internal sealed class ReviewBacklogService : BackgroundService
 {
     internal const string MeterName = "Zeeq.Review.Backlog";
+    private readonly IServiceScopeFactory scopes;
+    private readonly ILogger<ReviewBacklogService> logger;
+    private readonly Counter<long> failures;
     private volatile Snapshot? latest;
 
     // Join the complete partition key. Counting only active locks would hide stranded work.
@@ -60,10 +60,16 @@ internal sealed class ReviewBacklogService(
         public long Expired { get; init; }
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public ReviewBacklogService(
+        IServiceScopeFactory scopes,
+        ILogger<ReviewBacklogService> logger,
+        IMeterFactory meters
+    )
     {
-        using var meter = new Meter(MeterName);
-        var failures = meter.CreateCounter<long>("zeeq.review.snapshot.failures");
+        this.scopes = scopes;
+        this.logger = logger;
+        var meter = meters.Create(MeterName);
+        failures = meter.CreateCounter<long>("zeeq.review.snapshot.failures");
         meter.CreateObservableGauge<long>(
             "zeeq.review.snapshot.timestamp",
             () => latest?.Observed ?? 0,
@@ -98,6 +104,10 @@ internal sealed class ReviewBacklogService(
             () => latest is { } s ? Pair("reason", "expired", s.Expired, "missing", s.Missing) : [],
             "{review}"
         );
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
         {
