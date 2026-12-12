@@ -1,8 +1,8 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Zeeq.Core.Common;
 using Zeeq.Core.Models;
 using Zeeq.Platform.Messaging;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Zeeq.Platform.CodeReviews;
 
@@ -164,8 +164,7 @@ public sealed partial class CodeReviewRequestService(
             );
         }
 
-        var reviewGroupId =
-            latestReview?.ReviewGroupId ?? $"crg_{Guid.CreateVersion7():N}";
+        var reviewGroupId = latestReview?.ReviewGroupId ?? $"crg_{Guid.CreateVersion7():N}";
         var review = CreateCodeReview(
             request,
             pullRequest,
@@ -237,7 +236,7 @@ public sealed partial class CodeReviewRequestService(
             );
             throw;
         }
-        ReviewOperations.Accepted.Add(1,ReviewOperations.Tags(review));
+        ReviewOperations.Accepted.Add(1, ReviewOperations.Tags(review));
         LogReviewRecordPersisted(
             logger,
             request.OrganizationId,
@@ -246,7 +245,15 @@ public sealed partial class CodeReviewRequestService(
             review.Id
         );
 
-        await ReviewOperations.PublishAsync(review,"queued_comment", () => PublishImmediateCommentAsync(request,pullRequest,GitHubCommentKinds.Queued,review,cancellationToken));
+        await ReviewOperations.PublishAsync(review, "queued_comment", () =>
+            PublishImmediateCommentAsync(
+                request,
+                pullRequest,
+                GitHubCommentKinds.Queued,
+                review,
+                cancellationToken
+            )
+        );
         LogImmediateCommentSignalPublished(
             logger,
             request.OrganizationId,
@@ -256,7 +263,9 @@ public sealed partial class CodeReviewRequestService(
             request.SignalId,
             review.Id
         );
-        await ReviewOperations.PublishAsync(review,"run", () => PublishRunRequestedAsync(request, pullRequest, review, cancellationToken));
+        await ReviewOperations.PublishAsync(review, "run", () =>
+            PublishRunRequestedAsync(request, pullRequest, review, cancellationToken)
+        );
         LogRunRequestedSignalPublished(
             logger,
             request.OrganizationId,
@@ -285,9 +294,7 @@ public sealed partial class CodeReviewRequestService(
                 request.RepositoryId,
                 cancellationToken
             );
-            if (
-                repository?.ReviewConfiguration.CheckRun.IsEnabled == true
-            )
+            if (repository?.ReviewConfiguration.CheckRun.IsEnabled == true)
             {
                 await checkRunService.MarkPendingAsync(pullRequest, CancellationToken.None);
             }
@@ -313,12 +320,12 @@ public sealed partial class CodeReviewRequestService(
             cancellationToken
         );
 
-        var recordId =
-            request.PullRequestRecordId
+        var recordId = request.PullRequestRecordId
             ?? lookup?.PullRequestRecordId
             ?? $"pr_{Guid.CreateVersion7():N}";
-        var createdAtUtc =
-            request.PullRequestCreatedAtUtc ?? lookup?.PullRequestCreatedAtUtc ?? now;
+        var createdAtUtc = request.PullRequestCreatedAtUtc
+            ?? lookup?.PullRequestCreatedAtUtc
+            ?? now;
         var pullRequest = new PullRequestRecord
         {
             Id = recordId,

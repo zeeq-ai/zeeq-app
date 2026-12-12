@@ -70,9 +70,11 @@ public sealed partial class CodeReviewExecutionEngine(
                 || options.PriorContext is not null
             )
         )
+        {
             throw new ArgumentException(
                 "Evaluation triage context must be explicitly enabled and frozen."
             );
+        }
 
         // Draft test runs intentionally share this engine but suppress code-controlled
         // Activity spans/events. The LLM/provider layer can still emit its own telemetry; this
@@ -248,7 +250,9 @@ public sealed partial class CodeReviewExecutionEngine(
                     )
                     : string.Empty;
             if (options.Mode == CodeReviewExecutionMode.Evaluation && options.IncludeTriageContext)
+            {
                 known = options.FrozenTriageContext!.Xml;
+            }
             var priorContext = new CodeReviewPriorContext(
                 previousReviews,
                 triages,
@@ -335,11 +339,7 @@ public sealed partial class CodeReviewExecutionEngine(
             if (options.EmitDiagnostics)
             {
                 activity?.AddEvent(
-                    [
-                        ("exception.type", ex.GetType().Name),
-                        ("exception.message", ex.Message),
-                        ("code_review.id", review.Id),
-                    ],
+                    [("exception.type", ex.GetType().Name), ("code_review.id", review.Id)],
                     "code_review.runner_failed"
                 );
             }

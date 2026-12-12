@@ -116,13 +116,10 @@ public sealed class LlmClientFactory(IServiceProvider services, ILoggerFactory l
                 services: services
             )
             .AsBuilder()
-            .UseOpenTelemetry(
-                sourceName: LlmTelemetry.ActivitySourceName,
-                configure: config =>
-                {
-                    config.EnableSensitiveData = true; // TODO: This should be only on local
-                }
-            )
+            .UseOpenTelemetry(sourceName: LlmTelemetry.ActivitySourceName, configure: config =>
+            {
+                config.EnableSensitiveData = LlmTelemetry.CaptureContent(services);
+            })
             .Build(services);
     }
 
@@ -281,13 +278,10 @@ public sealed class LlmClientFactory(IServiceProvider services, ILoggerFactory l
 
         return rawClient
             .AsBuilder()
-            .UseFunctionInvocation(
-                loggerFactory,
-                configure: config =>
-                {
-                    config.AllowConcurrentInvocation = true;
-                }
-            )
+            .UseFunctionInvocation(loggerFactory, configure: config =>
+            {
+                config.AllowConcurrentInvocation = true;
+            })
             // Usage accumulator, registered BELOW function invocation so it observes every
             // LLM round trip of a run (the tool-calling loop makes several). It sums each
             // round trip's usage into a per-run LlmUsageSink when one is threaded through
@@ -316,7 +310,7 @@ public sealed class LlmClientFactory(IServiceProvider services, ILoggerFactory l
                 sourceName: LlmTelemetry.ActivitySourceName,
                 configure: config =>
                 {
-                    config.EnableSensitiveData = true; // TODO: This should be only on local
+                    config.EnableSensitiveData = LlmTelemetry.CaptureContent(services);
                 }
             )
             // Chat Completions compatibility. GPT-5.6, GPT-6-sol, and GPT-6-luna

@@ -1,17 +1,17 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
-using Zeeq.Core.Common;
-using Zeeq.Core.Documents;
-using Zeeq.Core.Documents.Parsing;
-using Zeeq.Core.Documents.Snippets;
-using Zeeq.Core.Llm;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Open.ChannelExtensions;
 using Pgvector;
+using Zeeq.Core.Common;
+using Zeeq.Core.Documents;
+using Zeeq.Core.Documents.Parsing;
+using Zeeq.Core.Documents.Snippets;
+using Zeeq.Core.Llm;
 
 namespace Zeeq.Platform.Documents;
 
@@ -389,6 +389,7 @@ public sealed partial class SnippetIndexingHostedService(
                     }
                     catch (Exception ex)
                     {
+                        embedActivity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
                         embedActivity?.AddException(ex);
                         LogEmbeddingBatchFailed(ex, batch.Count);
 
@@ -422,10 +423,8 @@ public sealed partial class SnippetIndexingHostedService(
                     }
 
                     var results = item
-                        .Batch.Zip(
-                            item.Vectors,
-                            (claim, embedding) =>
-                                new EmbeddingResult(claim.Id, ToHalfVector(embedding))
+                        .Batch.Zip(item.Vectors, (claim, embedding) =>
+                            new EmbeddingResult(claim.Id, ToHalfVector(embedding))
                         )
                         .ToArray();
 

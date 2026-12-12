@@ -202,7 +202,7 @@ internal static partial class SetupMcpFiltersExtensions
                         catch (Exception ex)
                         {
                             var sensitive = IsAuthoringTool(toolName);
-                            RecordMcpFailure(Activity.Current, ex, toolName, "", null);
+                            RecordMcpFailure(Activity.Current, ex, toolName);
 
                             await context.Server.SendMessageAsync(
                                 new JsonRpcError
@@ -233,7 +233,7 @@ internal static partial class SetupMcpFiltersExtensions
             server.WithRequestFilters(filters =>
             {
                 filters.AddCallToolFilter(next =>
-                    (context, cancellationToken) => McpCallTelemetry.MeasureAsync(context.Params,cancellationToken,async () =>
+                    async (context, cancellationToken) =>
                     {
                         if (
                             context.Params is { } tool
@@ -317,13 +317,7 @@ internal static partial class SetupMcpFiltersExtensions
 
                             // Still surfaced on the trace: this is a real failed call, it just
                             // is not an unhandled server exception.
-                            RecordMcpFailure(
-                                Activity.Current,
-                                exception,
-                                toolName,
-                                "argument_binding",
-                                null
-                            );
+                            RecordMcpFailure(Activity.Current, exception, toolName);
 
                             return new CallToolResult
                             {
@@ -337,7 +331,7 @@ internal static partial class SetupMcpFiltersExtensions
                                 ],
                             };
                         }
-                    })
+                    }
                 );
             });
 
@@ -462,14 +456,9 @@ internal static partial class SetupMcpFiltersExtensions
     internal static bool IsAuthoringTool(string name) =>
         name is "update_document_by_diff" or "create_document";
 
-    internal static void RecordMcpFailure(
-        Activity? activity,
-        Exception exception,
-        string toolName,
-        string userAgent,
-        string? requestParams
-    )
+    internal static void RecordMcpFailure(Activity? activity, Exception exception, string toolName)
     {
+        activity?.SetStatus(ActivityStatusCode.Error);
         if (IsAuthoringTool(toolName))
         {
             // Never attach arguments, exception text, or a stack containing authoring content.
@@ -485,11 +474,7 @@ internal static partial class SetupMcpFiltersExtensions
             );
             return;
         }
-        activity?.SetStatus(ActivityStatusCode.Error);
-        activity?.AddEvent(new ActivityEvent("mcp.failure",tags: new ActivityTagsCollection
-        {
-            { "exception.type", exception.GetType().Name }
-        }));
+        activity?.AddException(exception);
     }
 
     [GeneratedRegex(

@@ -84,12 +84,11 @@ public sealed partial class CodeReviewRunRequestedHandler(
             message.PullRequestRecordId
         );
 
-        var review =
-            await codeReviews.FindAsync(
-                message.CodeReviewRecordId,
-                message.CodeReviewCreatedAtUtc,
-                cancellationToken
-            )
+        var review = await codeReviews.FindAsync(
+            message.CodeReviewRecordId,
+            message.CodeReviewCreatedAtUtc,
+            cancellationToken
+        )
             ?? throw new InvalidOperationException(
                 $"Code review record {message.CodeReviewRecordId} was not found."
             );
@@ -191,8 +190,7 @@ public sealed partial class CodeReviewRunRequestedHandler(
             return message;
         }
 
-        var lease =
-            leaseResult.Lease
+        var lease = leaseResult.Lease
             ?? throw new InvalidOperationException(
                 "Execution lease acquisition returned Acquired without a lease."
             );
@@ -226,7 +224,13 @@ public sealed partial class CodeReviewRunRequestedHandler(
             review.Status = CodeReviewStatus.Running;
             review.UpdatedAtUtc = DateTimeOffset.UtcNow;
             await codeReviews.UpdateAsync(review, cancellationToken);
-            if(firstStart) ReviewOperations.Wait.Record(Math.Max(0,(review.UpdatedAtUtc-review.CreatedAtUtc).TotalSeconds), ReviewOperations.Tags(review));
+            if (firstStart)
+            {
+                ReviewOperations.Wait.Record(
+                    Math.Max(0, (review.UpdatedAtUtc - review.CreatedAtUtc).TotalSeconds),
+                    ReviewOperations.Tags(review)
+                );
+            }
 
             activity?.AddEvent(
                 [
@@ -271,7 +275,7 @@ public sealed partial class CodeReviewRunRequestedHandler(
 
             var runtime = _timeProvider.GetElapsedTime(runStartedAt.Value);
 
-            ReviewOperations.RecordDuration(ReviewOperations.Execution,review,runtime,"success");
+            ReviewOperations.RecordDuration(ReviewOperations.Execution, review, runtime, "success");
             await RecordReviewRuntimeAsync(message, runtime, activity, cancellationToken);
 
             runtimeRecorded = true;
@@ -311,7 +315,12 @@ public sealed partial class CodeReviewRunRequestedHandler(
 
             // Production ends at the durable result, before notification can fail.
             reachedTerminalState = true;
-            ReviewOperations.RecordDuration(ReviewOperations.Production,review,review.UpdatedAtUtc-review.CreatedAtUtc,"success");
+            ReviewOperations.RecordDuration(
+                ReviewOperations.Production,
+                review,
+                review.UpdatedAtUtc - review.CreatedAtUtc,
+                "success"
+            );
 
             await publisher.PublishAsync(
                 CreateCommentWriteSignal(message, GitHubCommentKinds.ReviewCompleted),
@@ -339,11 +348,18 @@ public sealed partial class CodeReviewRunRequestedHandler(
         }
         catch (Exception ex)
         {
-            if(ex is CodeReviewExecutionLeaseLostException or CodeReviewActiveLockLostException)
-                ReviewOperations.LeaseLost.Add(1,ReviewOperations.Tags(review));
+            if (ex is CodeReviewExecutionLeaseLostException or CodeReviewActiveLockLostException)
+            {
+                ReviewOperations.LeaseLost.Add(1, ReviewOperations.Tags(review));
+            }
             if (runStartedAt.HasValue && !runtimeRecorded)
             {
-                ReviewOperations.RecordDuration(ReviewOperations.Execution,review,_timeProvider.GetElapsedTime(runStartedAt.Value),ex is OperationCanceledException ? "cancelled" : "error");
+                ReviewOperations.RecordDuration(
+                    ReviewOperations.Execution,
+                    review,
+                    _timeProvider.GetElapsedTime(runStartedAt.Value),
+                    ex is OperationCanceledException ? "cancelled" : "error"
+                );
                 await RecordReviewRuntimeAsync(
                     message,
                     _timeProvider.GetElapsedTime(runStartedAt.Value),
@@ -358,7 +374,6 @@ public sealed partial class CodeReviewRunRequestedHandler(
                     ("organization.id", message.OrganizationId),
                     ("code_review.id", message.CodeReviewRecordId),
                     ("exception.type", ex.GetType().Name),
-                    ("exception.message", ex.Message),
                 ],
                 "code_review.run_failed"
             );
@@ -373,8 +388,15 @@ public sealed partial class CodeReviewRunRequestedHandler(
             review.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
             await codeReviews.UpdateAsync(review, cancellationToken);
-            if(!reachedTerminalState)
-                ReviewOperations.RecordDuration(ReviewOperations.Production,review,review.UpdatedAtUtc-review.CreatedAtUtc,"error");
+            if (!reachedTerminalState)
+            {
+                ReviewOperations.RecordDuration(
+                    ReviewOperations.Production,
+                    review,
+                    review.UpdatedAtUtc - review.CreatedAtUtc,
+                    "error"
+                );
+            }
             reachedTerminalState = true;
 
             await publisher.PublishAsync(
@@ -490,8 +512,7 @@ public sealed partial class CodeReviewRunRequestedHandler(
                     message.RepositoryId,
                     CancellationToken.None
                 );
-                config =
-                    repository?.ReviewConfiguration.CheckRun
+                config = repository?.ReviewConfiguration.CheckRun
                     ?? CodeRepositoryReviewCheckRunConfiguration.Empty;
             }
             else
@@ -509,7 +530,7 @@ public sealed partial class CodeReviewRunRequestedHandler(
         catch (Exception ex)
         {
             activity?.AddEvent(
-                [("exception.type", ex.GetType().Name), ("exception.message", ex.Message)],
+                [("exception.type", ex.GetType().Name)],
                 "code_review.check_run_resolve_failed"
             );
         }
@@ -571,8 +592,13 @@ public sealed partial class CodeReviewRunRequestedHandler(
                 "Code review capacity remained unavailable before the retry window expired.";
             review.UpdatedAtUtc = DateTimeOffset.UtcNow;
             await codeReviews.UpdateAsync(review, cancellationToken);
-            ReviewOperations.Exhausted.Add(1,ReviewOperations.Tags(review));
-            ReviewOperations.RecordDuration(ReviewOperations.Production,review,review.UpdatedAtUtc-review.CreatedAtUtc,"exhausted");
+            ReviewOperations.Exhausted.Add(1, ReviewOperations.Tags(review));
+            ReviewOperations.RecordDuration(
+                ReviewOperations.Production,
+                review,
+                review.UpdatedAtUtc - review.CreatedAtUtc,
+                "exhausted"
+            );
 
             await publisher.PublishAsync(
                 CreateCommentWriteSignal(message, GitHubCommentKinds.ReviewFailed),
@@ -669,7 +695,6 @@ public sealed partial class CodeReviewRunRequestedHandler(
                     ("organization.id", message.OrganizationId),
                     ("code_review.id", message.CodeReviewRecordId),
                     ("exception.type", ex.GetType().Name),
-                    ("exception.message", ex.Message),
                 ],
                 "code_review.runtime_record_failed"
             );

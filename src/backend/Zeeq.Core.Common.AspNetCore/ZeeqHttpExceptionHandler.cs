@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -33,10 +34,14 @@ public sealed partial class ZeeqHttpExceptionHandler(
         const int statusCode = StatusCodes.Status500InternalServerError;
 
         var traceId = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
-        var path = httpContext.Request.Path.Value ?? string.Empty;
+        // The exception middleware may have cleared the endpoint. Read its saved
+        // route pattern so diagnostics identify the operation without exposing path data.
+        var endpoint = httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint
+            ?? httpContext.GetEndpoint();
+        var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
         var method = httpContext.Request.Method;
 
-        LogUnhandledException(log, exception, method, path, traceId);
+        LogUnhandledException(log, exception, method, routePattern, traceId);
 
         Activity.Current?.SetStatus(ActivityStatusCode.Error);
 
@@ -44,7 +49,7 @@ public sealed partial class ZeeqHttpExceptionHandler(
             [
                 ("exception.type", exception.GetType().FullName),
                 ("http.request.method", method),
-                ("url.path", path),
+                ("http.route", routePattern),
                 ("trace.id", traceId),
             ],
             "zeeq.exception.unhandled"
@@ -78,13 +83,13 @@ public sealed partial class ZeeqHttpExceptionHandler(
     [LoggerMessage(
         EventId = 5000,
         Level = LogLevel.Error,
-        Message = "Unhandled exception while processing {Method} {Path}. TraceId: {TraceId}."
+        Message = "Unhandled exception while processing {Method} {RoutePattern}. TraceId: {TraceId}."
     )]
     private static partial void LogUnhandledException(
         ILogger logger,
         Exception exception,
         string method,
-        string path,
+        string routePattern,
         string traceId
     );
 }

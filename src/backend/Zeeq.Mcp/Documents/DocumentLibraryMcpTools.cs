@@ -83,6 +83,10 @@ public sealed partial class DocumentLibraryMcpTools
         }
 
         var boundedLimit = Math.Clamp(limit, 1, 50);
+        using var search = ZeeqTelemetry.Tracer.StartActivity("documents.search");
+        search?.SetTag("search.mode", "full_text_trigram");
+        search?.SetTag("search.length", query.Length);
+        search?.SetTag("search.limit", boundedLimit);
         var matches = await store.SearchAsync(
             resolved.OrganizationId,
             resolved.Library!.Id,
@@ -99,6 +103,7 @@ public sealed partial class DocumentLibraryMcpTools
         // full-text/fuzzy scores live on a different scale than the snippet RRF scores, so mixing
         // them into the aggregated bestScore (a max) would let document hits always dominate and
         // make bestScore meaningless. Ordinal rank, not raw score, is the doc-search signal.
+        search?.SetTag("results.count", matches.Count);
         McpCallTelemetry.Search(matches.Count);
         if (matches.Count == 0)
         {
@@ -295,7 +300,9 @@ public sealed partial class DocumentLibraryMcpTools
 
         if (outcome.Error is not null)
         {
-            McpCallTelemetry.Report(outcome.ErrorKind == SnippetSearchErrorKind.Validation ? "invalid" : "not_found");
+            McpCallTelemetry.Report(
+                outcome.ErrorKind == SnippetSearchErrorKind.Validation ? "invalid" : "not_found"
+            );
             return RecordToolCall(
                 counter,
                 user,
@@ -306,7 +313,7 @@ public sealed partial class DocumentLibraryMcpTools
         }
 
         var result = outcome.Result!;
-        McpCallTelemetry.Search(result.Rows.Count,result.Degraded);
+        McpCallTelemetry.Search(result.Rows.Count, result.Degraded);
 
         // Best-effort source attribution (no-op outside a code-review run). Each surfaced row
         // carries BOTH the snippet (heading/kind/language) and its owning document (path/title),

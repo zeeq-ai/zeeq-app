@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using Zeeq.Core.Common;
-using Zeeq.Core.Llm;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pgvector;
+using Zeeq.Core.Common;
+using Zeeq.Core.Llm;
 
 namespace Zeeq.Core.Documents.Snippets;
 
@@ -115,11 +115,19 @@ public sealed partial class SnippetSearchService(
             request.Query,
             SnippetIdentifierExtractor.QueryMinLength
         );
+        activity?.SetTag("search.length", request.Query.Length);
+        activity?.SetTag("search.limit", maxResults);
+        activity?.SetTag("search.identifiers", queryIdentifiers.Length);
+        activity?.SetTag("search.excluded_paths", excludedPaths.Length);
+        activity?.SetTag("search.scope", library.PublicSourceId is null ? "private" : "public");
         (HalfVector? queryEmbedding, bool degraded) embedding;
         using (ZeeqTelemetry.Tracer.StartActivity("documents.snippets.embed"))
+        {
             embedding = await TryEmbedQueryAsync(request.Kind, request.Query, ct);
-        var (queryEmbedding,degraded) = embedding;
+        }
+        var (queryEmbedding, degraded) = embedding;
 
+        activity?.SetTag("search.mode", queryEmbedding is null ? "full_text" : "hybrid");
         using var retrieval = ZeeqTelemetry.Tracer.StartActivity("documents.snippets.retrieve");
         var rows = library.PublicSourceId is { } publicSourceId
             ? await publicSnippetStore.SearchAsync(

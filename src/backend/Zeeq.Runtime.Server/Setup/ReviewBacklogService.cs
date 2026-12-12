@@ -5,21 +5,24 @@ using Zeeq.Data.Postgres;
 namespace Zeeq.Runtime.Server.Setup;
 
 /// <summary>Observe durable work even if a dispatch was lost and no handler ever ran.</summary>
-internal sealed class ReviewBacklogService(IServiceScopeFactory scopes, ILogger<ReviewBacklogService> logger) : BackgroundService
+internal sealed class ReviewBacklogService(
+    IServiceScopeFactory scopes,
+    ILogger<ReviewBacklogService> logger
+) : BackgroundService
 {
     internal const string MeterName = "Zeeq.Review.Backlog";
     private volatile Snapshot? latest;
 
     // Join the complete partition key. Counting only active locks would hide stranded work.
     internal const string Query = """
-        SELECT extract(epoch FROM now())::bigint AS "Observed",
-            count(*) FILTER (WHERE r.status = 'Pending') AS "Pending",
-            count(*) FILTER (WHERE r.status = 'Running') AS "Running",
-            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Pending')),0)::float8 AS "PendingAge",
-            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Running')),0)::float8 AS "RunningAge",
-            count(*) FILTER (WHERE r.status = 'Pending' AND r.created_at_utc <= now() - interval '30 minutes') AS "Stalled",
-            count(*) FILTER (WHERE l.code_review_record_id IS NULL) AS "Missing",
-            count(*) FILTER (WHERE l.expires_at_utc <= now()) AS "Expired"
+        SELECT extract(epoch FROM now())::bigint AS observed,
+            count(*) FILTER (WHERE r.status = 'Pending') AS pending,
+            count(*) FILTER (WHERE r.status = 'Running') AS running,
+            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Pending')),0)::float8 AS pending_age,
+            coalesce(extract(epoch FROM now() - min(r.created_at_utc) FILTER (WHERE r.status = 'Running')),0)::float8 AS running_age,
+            count(*) FILTER (WHERE r.status = 'Pending' AND r.created_at_utc <= now() - interval '30 minutes') AS stalled,
+            count(*) FILTER (WHERE l.code_review_record_id IS NULL) AS missing,
+            count(*) FILTER (WHERE l.expires_at_utc <= now()) AS expired
         FROM zeeq.code_review_records r
         LEFT JOIN zeeq.code_review_active_locks l
           ON l.organization_id = r.organization_id AND l.pull_request_record_id = r.pull_request_record_id
@@ -28,36 +31,85 @@ internal sealed class ReviewBacklogService(IServiceScopeFactory scopes, ILogger<
           AND r.disabled_at_utc IS NULL
         """;
 
-    private sealed record Snapshot(long Observed,long Pending,long Running,double PendingAge,double RunningAge,long Stalled,long Missing,long Expired);
+    private sealed record Snapshot(
+        long Observed,
+        long Pending,
+        long Running,
+        double PendingAge,
+        double RunningAge,
+        long Stalled,
+        long Missing,
+        long Expired
+    );
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var meter = new Meter(MeterName);
         var failures = meter.CreateCounter<long>("zeeq.review.snapshot.failures");
-        meter.CreateObservableGauge<long>("zeeq.review.snapshot.timestamp", () => latest?.Observed ?? 0,"s");
-        meter.CreateObservableGauge<long>("zeeq.review.backlog", () => latest is {} s ? Pair("state","pending",s.Pending,"running",s.Running) : [],"{review}");
-        meter.CreateObservableGauge<double>("zeeq.review.oldest.age", () => latest is {} s ? Pair("state","pending",Math.Max(0,s.PendingAge),"running",Math.Max(0,s.RunningAge)) : [],"s");
-        meter.CreateObservableGauge<long>("zeeq.review.stalled", () => latest is {} s ? new Measurement<long>[] {new(s.Stalled)} : [],"{review}");
-        meter.CreateObservableGauge<long>("zeeq.review.lock.anomaly", () => latest is {} s ? Pair("reason","expired",s.Expired,"missing",s.Missing) : [],"{review}");
+        meter.CreateObservableGauge<long>(
+            "zeeq.review.snapshot.timestamp",
+            () => latest?.Observed ?? 0,
+            "s"
+        );
+        meter.CreateObservableGauge<long>(
+            "zeeq.review.backlog",
+            () => latest is { } s ? Pair("state", "pending", s.Pending, "running", s.Running) : [],
+            "{review}"
+        );
+        meter.CreateObservableGauge<double>(
+            "zeeq.review.oldest.age",
+            () =>
+                latest is { } s
+                    ? Pair(
+                        "state",
+                        "pending",
+                        Math.Max(0, s.PendingAge),
+                        "running",
+                        Math.Max(0, s.RunningAge)
+                    )
+                    : [],
+            "s"
+        );
+        meter.CreateObservableGauge<long>(
+            "zeeq.review.stalled",
+            () => latest is { } s ? new Measurement<long>[] { new(s.Stalled) } : [],
+            "{review}"
+        );
+        meter.CreateObservableGauge<long>(
+            "zeeq.review.lock.anomaly",
+            () => latest is { } s ? Pair("reason", "expired", s.Expired, "missing", s.Missing) : [],
+            "{review}"
+        );
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var db=scope.ServiceProvider.GetRequiredService<PostgresDbContext>();
+                var db = scope.ServiceProvider.GetRequiredService<PostgresDbContext>();
                 db.Database.SetCommandTimeout(2);
-                latest=await db.Database.SqlQueryRaw<Snapshot>(Query).SingleAsync(stoppingToken);
+                latest = await db.Database.SqlQueryRaw<Snapshot>(Query).SingleAsync(stoppingToken);
             }
-            catch(OperationCanceledException) when(stoppingToken.IsCancellationRequested){return;}
-            catch(Exception ex)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
             {
                 failures.Add(1);
-                logger.LogWarning("Review backlog observation failed ({ExceptionType})",ex.GetType().Name);
+                logger.LogWarning(
+                    ex,
+                    "Review backlog observation failed ({ExceptionType})",
+                    ex.GetType().Name
+                );
             }
-        } while(await timer.WaitForNextTickAsync(stoppingToken));
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private static Measurement<T>[] Pair<T>(string key,string first,T a,string second,T b) where T:struct =>
-        [new(a,new KeyValuePair<string,object?>(key,first)),new(b,new KeyValuePair<string,object?>(key,second))];
+    private static Measurement<T>[] Pair<T>(string key, string first, T a, string second, T b)
+        where T : struct =>
+        [
+            new(a, new KeyValuePair<string, object?>(key, first)),
+            new(b, new KeyValuePair<string, object?>(key, second)),
+        ];
 }

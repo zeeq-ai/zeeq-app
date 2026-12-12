@@ -96,6 +96,16 @@ public static class SetupMcpExtensions
             {
                 options.Stateless = true;
             })
+            // Observe authorization failures as well as argument and library guards.
+            .WithRequestFilters(filters =>
+            {
+                filters.AddCallToolFilter(next =>
+                    (context, token) =>
+                        McpCallTelemetry.MeasureAsync(context.Params, token, () =>
+                            next(context, token)
+                        )
+                );
+            })
             .AddAuthorizationFilters()
             .WithZeeqMcpFilters()
             .WithZeeqDynamicPrompts()

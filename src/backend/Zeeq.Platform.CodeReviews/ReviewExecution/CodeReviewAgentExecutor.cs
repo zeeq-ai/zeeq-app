@@ -168,7 +168,8 @@ public sealed partial class CodeReviewAgentExecutor(
                                 configure: config =>
                                 {
                                     config.EnableSensitiveData =
-                                        options.Mode != CodeReviewExecutionMode.Evaluation;
+                                        options.Mode != CodeReviewExecutionMode.Evaluation
+                                        && LlmTelemetry.CaptureContent(reviewerServices);
                                 }
                             )
                             // Captures which KB sources this reviewer consults; reads the per-run

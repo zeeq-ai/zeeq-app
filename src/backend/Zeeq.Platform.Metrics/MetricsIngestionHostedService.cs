@@ -1,12 +1,12 @@
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
-using Zeeq.Core.Common;
-using Zeeq.Core.Models;
-using Zeeq.Platform.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Open.ChannelExtensions;
+using Zeeq.Core.Common;
+using Zeeq.Core.Models;
+using Zeeq.Platform.Messaging;
 
 namespace Zeeq.Platform.Metrics;
 
@@ -40,22 +40,32 @@ public sealed partial class MetricsIngestionHostedService : BackgroundService
     private readonly IServiceScopeFactory scopeFactory;
     private readonly ILogger<MetricsIngestionHostedService> logger;
     private readonly Channel<MetricSample> _channel;
+
     /// <summary>Count dropped writes through the channel callback. DropWrite reports a successful TryWrite even when full.</summary>
-    public MetricsIngestionHostedService(IServiceScopeFactory scopeFactory,ILogger<MetricsIngestionHostedService> logger)
+    public MetricsIngestionHostedService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<MetricsIngestionHostedService> logger
+    )
     {
         this.scopeFactory = scopeFactory;
         this.logger = logger;
         _channel = Channel.CreateBounded<MetricSample>(
             new BoundedChannelOptions(ChannelCapacity)
             {
-                FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true, SingleWriter = false,
-            }, _ => RecordDrop());
+                FullMode = BoundedChannelFullMode.DropWrite,
+                SingleReader = true,
+                SingleWriter = false,
+            },
+            _ => RecordDrop()
+        );
     }
+
     private void RecordDrop()
     {
         Interlocked.Increment(ref _dropped);
         PipelineTelemetry.Dropped.Add(1);
     }
+
     private const int ChannelCapacity = 10_000;
     private const int FlushBatchSize = 1_000;
     private static readonly TimeSpan FlushLinger = TimeSpan.FromSeconds(2);

@@ -48,9 +48,11 @@ public sealed class DocumentAuthoringTests
                 nameof(DocumentLibraryMcpTools.UpdateDocumentByDiff),
             }
         )
+        {
             options.ToolCollection.Add(
                 McpServerTool.Create(typeof(DocumentLibraryMcpTools).GetMethod(name)!)
             );
+        }
         options.ToolCollection.Add(
             McpServerTool.Create(
                 typeof(DocumentAuthoringTests).GetMethod(
@@ -100,7 +102,9 @@ public sealed class DocumentAuthoringTests
                 {
                     long sum = 0;
                     foreach (ref readonly var point in metric.GetMetricPoints())
+                    {
                         sum += point.GetSumLong();
+                    }
                     Sums[metric.Name] = sum;
                 }
             }
@@ -219,6 +223,7 @@ public sealed class DocumentAuthoringTests
             .ListDocumentsAsync("org", "lib", Arg.Any<CancellationToken>())
             .Returns(Array.Empty<LibraryDocument>());
         if (library.PublicSourceId is not null)
+        {
             sources
                 .GetByIdAsync("src", Arg.Any<CancellationToken>())
                 .Returns(
@@ -229,6 +234,7 @@ public sealed class DocumentAuthoringTests
                         Name = "docs",
                     }
                 );
+        }
         return (
             store,
             pub,
@@ -1019,14 +1025,20 @@ public sealed class DocumentAuthoringTests
         meter.InstrumentPublished = (instrument, listener) =>
         {
             if (instrument.Name == "zeeq_update_document_by_diff_total")
+            {
                 listener.EnableMeasurementEvents(instrument);
+            }
         };
         meter.SetMeasurementEventCallback<int>(
             (instrument, value, tags, state) =>
             {
                 foreach (var tag in tags)
+                {
                     if (tag.Key == "outcome")
+                    {
                         measurements.Enqueue(tag.Value?.ToString() ?? "");
+                    }
+                }
             }
         );
         meter.Start();
@@ -1106,10 +1118,8 @@ public sealed class DocumentAuthoringTests
         using var activity = new Activity("test").Start();
         SetupMcpFiltersExtensions.RecordMcpFailure(
             activity,
-            new InvalidOperationException("private-content"),
-            "update_document_by_diff",
-            "test",
-            "private-diff"
+            new InvalidOperationException("private-content private-diff"),
+            "update_document_by_diff"
         );
         var serialized = string.Join(
             " ",
@@ -1117,6 +1127,7 @@ public sealed class DocumentAuthoringTests
         );
         await Assert.That(serialized).DoesNotContain("private-content");
         await Assert.That(serialized).DoesNotContain("private-diff");
+        await Assert.That(activity.Status).IsEqualTo(ActivityStatusCode.Error);
         await Assert.That(activity.Events.Single().Name).IsEqualTo("authoring.failure");
     }
 
